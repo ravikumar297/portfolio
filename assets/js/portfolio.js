@@ -79,55 +79,74 @@
       }
     };
 
-    let entranceObserver = null;
+    const EMAIL = 'msmnr29@gmail.com';
+    const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // ---------- Scroll reveal (fade + small rise, runs once per element) ----------
+    let revealObserver = null;
+
+    function markRevealed(el) {
+      el.classList.add('is-visible');
+      // Once the entrance finishes, let the element use its own hover transitions again.
+      const delay = parseFloat(el.style.getPropertyValue('--reveal-delay')) || 0;
+      setTimeout(() => el.classList.add('reveal-done'), 700 + delay);
+    }
 
     function observeEntranceElements(root = document) {
-      const elements = root.querySelectorAll('[data-reveal]:not(.is-visible)');
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {
-        elements.forEach(element => element.classList.add('is-visible'));
+      const elements = [...root.querySelectorAll('[data-reveal]:not(.is-visible), [data-stagger] > :not(.is-visible)')];
+      if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
+        elements.forEach(el => el.classList.add('is-visible', 'reveal-done'));
         return;
       }
 
       document.documentElement.classList.add('reveal-ready');
-      if (!entranceObserver) {
-        entranceObserver = new IntersectionObserver((entries, observer) => {
+      if (!revealObserver) {
+        revealObserver = new IntersectionObserver((entries, observer) => {
           entries.forEach(entry => {
             if (entry.isIntersecting) {
-              entry.target.classList.add('is-visible');
+              markRevealed(entry.target);
               observer.unobserve(entry.target);
             }
           });
-        }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' });
+        }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
       }
 
-      elements.forEach((element, index) => {
-        element.style.setProperty('--reveal-delay', `${(index % 4) * 80}ms`);
-        entranceObserver.observe(element);
+      elements.forEach(el => {
+        // Stagger siblings that enter together, capped so nothing waits too long.
+        const parent = el.parentElement;
+        if (parent && parent.hasAttribute('data-stagger')) {
+          const index = [...parent.children].indexOf(el);
+          el.style.setProperty('--reveal-delay', `${Math.min(index, 5) * 90}ms`);
+        }
+        revealObserver.observe(el);
       });
     }
 
-    // Toast notification helper (never uses alert)
+    // ---------- Toasts ----------
     function showToast(message) {
       const container = document.getElementById('toast-container');
       const toast = document.createElement('div');
-      toast.className = 'pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 dark:bg-violet-600 text-white text-xs sm:text-sm font-medium shadow-xl border border-slate-700 dark:border-violet-400/40 transition-all duration-300 toast-enter';
-      toast.innerHTML = `<i class="fa-solid fa-circle-check text-violet-400 dark:text-white"></i><span>${message}</span>`;
+      toast.className = 'toast';
+      const icon = document.createElement('i');
+      icon.className = 'fa-solid fa-circle-check text-teal-300';
+      const text = document.createElement('span');
+      text.textContent = message;
+      toast.append(icon, text);
       container.appendChild(toast);
       setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(8px)';
-        setTimeout(() => toast.remove(), 300);
-      }, 2800);
+        toast.classList.add('is-leaving');
+        setTimeout(() => toast.remove(), 260);
+      }, 2600);
     }
 
     async function copyTextToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) {
         try {
           await navigator.clipboard.writeText(text);
-          showToast(`Copied "${text}" to clipboard`);
+          showToast('Email copied to clipboard');
           return;
         } catch (clipboardError) {
-          // Use the fallback for browsers that deny clipboard permissions.
+          // Fall through to the legacy approach.
         }
       }
 
@@ -138,60 +157,27 @@
       document.body.appendChild(textarea);
       textarea.select();
       try {
-        if (!document.execCommand('copy')) {
-          throw new Error('Clipboard copy was rejected.');
-        }
-        showToast(`Copied "${text}" to clipboard`);
+        if (!document.execCommand('copy')) throw new Error('Clipboard copy was rejected.');
+        showToast('Email copied to clipboard');
       } catch (clipboardError) {
-        showToast('Unable to copy the email. Please select and copy it manually.');
+        showToast('Could not copy. Please select the email manually.');
       } finally {
         textarea.remove();
       }
     }
 
-
-    // ---------- Motion & transition effects ----------
-    const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const finePointer = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-    function bindTiltCards(root = document) {
-      if (prefersReducedMotion() || !finePointer()) return;
-      root.querySelectorAll('.tilt-card:not([data-tilt-bound])').forEach(card => {
-        card.dataset.tiltBound = 'true';
-        card.addEventListener('pointermove', (e) => {
-          const rect = card.getBoundingClientRect();
-          const px = (e.clientX - rect.left) / rect.width;
-          const py = (e.clientY - rect.top) / rect.height;
-          card.style.setProperty('--mx', `${px * 100}%`);
-          card.style.setProperty('--my', `${py * 100}%`);
-          card.style.setProperty('--rx', `${(0.5 - py) * 6}deg`);
-          card.style.setProperty('--ry', `${(px - 0.5) * 8}deg`);
-          card.classList.add('is-tilting');
-        });
-        card.addEventListener('pointerleave', () => {
-          card.classList.remove('is-tilting');
-          card.style.setProperty('--rx', '0deg');
-          card.style.setProperty('--ry', '0deg');
-        });
-      });
-    }
-
-    function initMotionEffects() {
-      // Stagger children of [data-stagger] containers
-      document.querySelectorAll('[data-stagger]').forEach(group => {
-        [...group.children].forEach((child, i) => child.style.setProperty('--stagger', `${i * 110}ms`));
-      });
-
-      bindTiltCards();
-
-      // Scroll progress bar + header state
+    // ---------- Header, progress bar, nav indicator, back-to-top ----------
+    function initScrollUi() {
       const progress = document.getElementById('scroll-progress');
-      const header = document.querySelector('header');
+      const header = document.querySelector('.site-header');
+      const backToTop = document.getElementById('back-to-top');
       let ticking = false;
+
       const onScroll = () => {
         const max = document.documentElement.scrollHeight - innerHeight;
         progress.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
         header.classList.toggle('is-scrolled', scrollY > 12);
+        backToTop.classList.toggle('is-visible', scrollY > innerHeight * 0.8);
         ticking = false;
       };
       addEventListener('scroll', () => {
@@ -199,14 +185,22 @@
       }, { passive: true });
       onScroll();
 
-      // Sliding active-section indicator in the desktop nav
+      backToTop.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        document.querySelector('.site-header a[href="#hero"]').focus({ preventScroll: true });
+      });
+
+      // Sliding active-section pill in the desktop nav
       const nav = document.getElementById('desktop-nav');
       const indicator = document.getElementById('nav-indicator');
       const links = [...nav.querySelectorAll('.nav-link')];
       let activeLink = null;
       const moveIndicator = (link) => {
         activeLink = link;
-        links.forEach(l => l.classList.toggle('is-active', l === link));
+        links.forEach(l => {
+          l.classList.toggle('is-active', l === link);
+          if (l === link) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current');
+        });
         if (!link) { indicator.style.opacity = '0'; return; }
         indicator.style.opacity = '1';
         indicator.style.width = `${link.offsetWidth}px`;
@@ -223,160 +217,130 @@
         }, { rootMargin: '-45% 0px -50% 0px' });
         document.querySelectorAll('main > section').forEach(sec => sectionObserver.observe(sec));
       }
-
-      // Soft glow that follows the cursor
-      const glow = document.getElementById('cursor-glow');
-      if (glow && finePointer() && !prefersReducedMotion()) {
-        addEventListener('pointermove', (e) => {
-          glow.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-          glow.style.opacity = '1';
-        }, { passive: true });
-        document.addEventListener('pointerleave', () => { glow.style.opacity = '0'; });
-      }
     }
 
-    // Render Skill Cards
+    // ---------- Skills ----------
+    const ACCENTS = {
+      violet: 'bg-teal-500/15 text-teal-600 dark:text-teal-300',
+      cyan: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+      sky: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
+      orange: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
+      purple: 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+    };
+
     function renderSkills(filter = 'all') {
       const grid = document.getElementById('skills-grid');
-      const filtered = filter === 'all'
-        ? SKILL_DOMAINS
-        : SKILL_DOMAINS.filter(domain => domain.id === filter);
-
-      const accentMap = {
-        violet: 'text-violet-600 dark:text-violet-400 bg-violet-500/10 border-violet-500/25',
-        cyan: 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/25',
-        sky: 'text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/25',
-        orange: 'text-orange-600 dark:text-orange-400 bg-orange-500/10 border-orange-500/25',
-        purple: 'text-purple-600 dark:text-purple-400 bg-purple-500/10 border-purple-500/25'
-      };
+      const filtered = filter === 'all' ? SKILL_DOMAINS : SKILL_DOMAINS.filter(d => d.id === filter);
 
       grid.innerHTML = filtered.map(domain => `
-        <div data-reveal="bottom" class="tilt-card rounded-3xl p-6 bg-white dark:bg-[#141026] border border-slate-200 dark:border-slate-800 hover:border-violet-500/40 transition-all shadow-sm flex flex-col justify-between">
+        <div class="card card-hover p-6 flex flex-col justify-between">
           <div>
             <div class="flex items-center gap-3 mb-3">
-              <span class="w-10 h-10 rounded-xl flex items-center justify-center border ${accentMap[domain.accent]}">
-                <i class="${domain.icon}"></i>
-              </span>
+              <span class="chip-icon !w-10 !h-10 ${ACCENTS[domain.accent]}"><i class="${domain.icon}"></i></span>
               <h3 class="font-display font-bold text-base text-slate-900 dark:text-white">${domain.title}</h3>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">${domain.description}</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            ${domain.skills.map(skill => `
-              <span class="font-mono text-xs px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700/80">
-                ${skill}
-              </span>
-            `).join('')}
+            ${domain.skills.map(skill => `<span class="skill-pill">${skill}</span>`).join('')}
           </div>
         </div>
       `).join('');
     }
 
-    // Initialize Interactive Events on DOMContentLoaded
     document.addEventListener('DOMContentLoaded', () => {
       renderSkills('all');
       observeEntranceElements();
+      initScrollUi();
 
-      // Skill Filter Button Listeners
-      document.querySelectorAll('.skill-filter-btn').forEach(btn => {
+      const yearEl = document.getElementById('year');
+      if (yearEl) yearEl.textContent = new Date().getFullYear();
+
+      // Skill filters: quick crossfade between sets
+      const filterButtons = document.querySelectorAll('.skill-filter-btn');
+      filterButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('.skill-filter-btn').forEach(b => {
-            b.setAttribute('aria-pressed', 'false');
-            b.classList.remove('active', 'bg-violet-600', 'text-white', 'shadow-md', 'shadow-violet-600/20');
-            b.classList.add('bg-white', 'dark:bg-slate-900', 'text-slate-700', 'dark:text-slate-300', 'border', 'border-slate-200', 'dark:border-slate-800');
+          if (btn.classList.contains('active')) return;
+          filterButtons.forEach(b => {
+            b.classList.toggle('active', b === btn);
+            b.setAttribute('aria-pressed', String(b === btn));
           });
-          btn.setAttribute('aria-pressed', 'true');
-          btn.classList.add('active', 'bg-violet-600', 'text-white', 'shadow-md', 'shadow-violet-600/20');
-          btn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-slate-700', 'dark:text-slate-300', 'border', 'border-slate-200', 'dark:border-slate-800');
           const grid = document.getElementById('skills-grid');
           grid.classList.add('is-swapping');
           setTimeout(() => {
             renderSkills(btn.dataset.filter);
+            // The grid is already on screen, so new cards skip the scroll entrance.
+            grid.querySelectorAll(':scope > *').forEach(el => el.classList.add('is-visible', 'reveal-done'));
             grid.classList.remove('is-swapping');
-            observeEntranceElements(grid);
-            bindTiltCards(grid);
-          }, prefersReducedMotion() ? 0 : 180);
+          }, prefersReducedMotion() ? 0 : 200);
         });
       });
 
-      // Dark / Light Theme Toggle
+      // ---------- Theme toggle (remembers the choice) ----------
       const htmlEl = document.documentElement;
       const themeToggle = document.getElementById('theme-toggle');
       const themeIcon = document.getElementById('theme-icon');
 
       function syncThemeIcon() {
-        if (htmlEl.classList.contains('dark')) {
-          themeIcon.className = 'fa-solid fa-sun text-sm';
-          themeToggle.setAttribute('aria-label', 'Switch to light theme');
-        } else {
-          themeIcon.className = 'fa-solid fa-moon text-sm';
-          themeToggle.setAttribute('aria-label', 'Switch to dark theme');
-        }
+        const dark = htmlEl.classList.contains('dark');
+        themeIcon.className = `fa-solid ${dark ? 'fa-sun' : 'fa-moon'} text-sm`;
+        themeToggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
       }
       syncThemeIcon();
 
       themeToggle.addEventListener('click', (event) => {
         const applyTheme = () => {
           htmlEl.classList.toggle('dark');
+          try { localStorage.setItem('theme', htmlEl.classList.contains('dark') ? 'dark' : 'light'); } catch (e) {}
           syncThemeIcon();
-          showToast(htmlEl.classList.contains('dark') ? 'Switched to Dark Mode' : 'Switched to Light Mode');
         };
         if (!document.startViewTransition || prefersReducedMotion()) {
           applyTheme();
-        } else {
-          const rect = themeToggle.getBoundingClientRect();
-          const x = event.clientX || rect.left + rect.width / 2;
-          const y = event.clientY || rect.top + rect.height / 2;
-          const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-          const transition = document.startViewTransition(applyTheme);
-          transition.ready.then(() => {
-            document.documentElement.animate(
-              { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-              { duration: 650, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' }
-            );
-          });
-        }
-      });
-
-      // Mobile Navigation Toggle
-      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
-      const mobileMenu = document.getElementById('mobile-menu');
-      function closeMobileMenu() {
-        mobileMenu.classList.add('hidden');
-        mobileMenuBtn.setAttribute('aria-expanded', 'false');
-        mobileMenuBtn.setAttribute('aria-label', 'Open navigation menu');
-        mobileMenuBtn.innerHTML = '<i class="fa-solid fa-bars"></i>';
-      }
-      mobileMenuBtn.addEventListener('click', () => {
-        const isOpen = mobileMenuBtn.getAttribute('aria-expanded') === 'true';
-        if (isOpen) {
-          closeMobileMenu();
           return;
         }
-        mobileMenu.classList.remove('hidden');
-        mobileMenuBtn.setAttribute('aria-expanded', 'true');
-        mobileMenuBtn.setAttribute('aria-label', 'Close navigation menu');
-        mobileMenuBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
-      });
-      document.querySelectorAll('.mobile-nav-link').forEach(link => {
-        link.addEventListener('click', closeMobileMenu);
+        const rect = themeToggle.getBoundingClientRect();
+        const x = event.clientX || rect.left + rect.width / 2;
+        const y = event.clientY || rect.top + rect.height / 2;
+        const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+        const transition = document.startViewTransition(applyTheme);
+        transition.ready.then(() => {
+          document.documentElement.animate(
+            { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+            { duration: 550, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' }
+          );
+        });
       });
 
-      // Copy Email Triggers
-      document.getElementById('copy-email-hero').addEventListener('click', () => copyTextToClipboard('msmnr29@gmail.com'));
-      document.getElementById('copy-email-contact').addEventListener('click', () => copyTextToClipboard('msmnr29@gmail.com'));
+      // ---------- Mobile navigation ----------
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenu = document.getElementById('mobile-menu');
+      function setMobileMenu(open) {
+        mobileMenu.classList.toggle('is-open', open);
+        mobileMenuBtn.setAttribute('aria-expanded', String(open));
+        mobileMenuBtn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+        mobileMenuBtn.innerHTML = `<i class="fa-solid ${open ? 'fa-xmark' : 'fa-bars'}"></i>`;
+      }
+      const closeMobileMenu = () => setMobileMenu(false);
+      mobileMenuBtn.addEventListener('click', () => {
+        setMobileMenu(mobileMenuBtn.getAttribute('aria-expanded') !== 'true');
+      });
+      document.querySelectorAll('.mobile-nav-link').forEach(link => link.addEventListener('click', closeMobileMenu));
+      document.addEventListener('click', (e) => {
+        if (mobileMenu.classList.contains('is-open') && !e.target.closest('.site-header')) closeMobileMenu();
+      });
 
-      // Project Case Study Modal Logic
-      const projectModal = document.getElementById('project-modal');
-      const modalProjectBody = document.getElementById('modal-project-body');
-      const modalProjectBadge = document.getElementById('modal-project-badge');
+      // ---------- Copy email ----------
+      document.getElementById('copy-email-hero').addEventListener('click', () => copyTextToClipboard(EMAIL));
+      document.getElementById('copy-email-contact').addEventListener('click', () => copyTextToClipboard(EMAIL));
+
+      // ---------- Modals ----------
       let lastFocusedElement = null;
 
       function openModal(modal, focusSelector) {
         lastFocusedElement = document.activeElement;
         modal.classList.remove('hidden', 'is-closing');
         modal.classList.add('flex');
-        void modal.offsetWidth;
+        void modal.offsetWidth; // restart the transition
         modal.classList.add('is-open');
         modal.setAttribute('aria-hidden', 'false');
         document.body.classList.add('modal-open');
@@ -392,20 +356,40 @@
           modal.classList.add('hidden');
           modal.classList.remove('flex', 'is-closing');
         };
-        if (prefersReducedMotion()) finish(); else setTimeout(finish, 280);
-        if (document.querySelector('[role="dialog"].is-open') === null) {
-          document.body.classList.remove('modal-open');
-        }
+        if (prefersReducedMotion()) finish(); else setTimeout(finish, 260);
+        if (!document.querySelector('[role="dialog"].is-open')) document.body.classList.remove('modal-open');
         if (lastFocusedElement) {
-          lastFocusedElement.focus();
+          lastFocusedElement.focus({ preventScroll: true });
           lastFocusedElement = null;
         }
       }
 
+      // Escape closes things; Tab stays inside an open dialog
+      document.addEventListener('keydown', (e) => {
+        const openDialog = document.querySelector('[role="dialog"].is-open');
+        if (e.key === 'Escape') {
+          if (openDialog) closeModal(openDialog); else closeMobileMenu();
+          return;
+        }
+        if (e.key === 'Tab' && openDialog) {
+          const focusables = [...openDialog.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])')]
+            .filter(el => !el.disabled && el.offsetParent !== null);
+          if (!focusables.length) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      });
+
+      // Project case study modal
+      const projectModal = document.getElementById('project-modal');
+      const modalProjectBody = document.getElementById('modal-project-body');
+      const modalProjectBadge = document.getElementById('modal-project-badge');
+
       document.querySelectorAll('.project-card').forEach(card => {
         card.addEventListener('click', () => {
-          const key = card.dataset.project;
-          const data = PROJECT_DETAILS[key];
+          const data = PROJECT_DETAILS[card.dataset.project];
           if (!data) return;
 
           modalProjectBadge.textContent = data.category;
@@ -415,75 +399,38 @@
               <p class="text-sm text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">${data.summary}</p>
             </div>
             <div>
-              <h4 class="font-mono text-xs uppercase tracking-wider text-violet-600 dark:text-violet-400 mb-3">Architecture & Engineering Highlights</h4>
-              <ul class="space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
-                ${data.architecture.map(item => `
-                  <li class="flex items-start gap-2.5">
-                    <i class="fa-solid fa-circle-check text-violet-500 mt-1 text-xs"></i>
-                    <span>${item}</span>
-                  </li>
-                `).join('')}
+              <h4 class="eyebrow mb-3">Architecture &amp; Highlights</h4>
+              <ul class="check-list">
+                ${data.architecture.map(item => `<li>${item}</li>`).join('')}
               </ul>
             </div>
             <div>
               <h4 class="font-mono text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2.5">Technologies Used</h4>
               <div class="flex flex-wrap gap-2">
-                ${data.tags.map(tag => `
-                  <span class="font-mono text-xs px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">${tag}</span>
-                `).join('')}
+                ${data.tags.map(tag => `<span class="skill-pill">${tag}</span>`).join('')}
               </div>
             </div>
           `;
+          modalProjectBody.scrollTop = 0;
           openModal(projectModal, '#close-project-modal');
         });
       });
 
-      document.getElementById('close-project-modal').addEventListener('click', () => {
-        closeModal(projectModal);
-      });
-      projectModal.addEventListener('click', (e) => {
-        if (e.target === projectModal) {
-          closeModal(projectModal);
-        }
-      });
+      document.getElementById('close-project-modal').addEventListener('click', () => closeModal(projectModal));
+      projectModal.addEventListener('click', (e) => { if (e.target === projectModal) closeModal(projectModal); });
 
-      // Resume Modal Logic
+      // Resume modal
       const resumeModal = document.getElementById('resume-modal');
-      const openResumeBtns = [
-        document.getElementById('open-resume-btn'),
-        document.getElementById('open-resume-btn-2'),
-        document.getElementById('mobile-resume-btn')
-      ];
-      openResumeBtns.forEach(btn => {
-        if (btn) {
-          btn.addEventListener('click', () => {
-            closeMobileMenu();
-            openModal(resumeModal, '#close-resume-modal');
-          });
-        }
+      ['open-resume-btn', 'open-resume-btn-2', 'mobile-resume-btn'].forEach(id => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+          closeMobileMenu();
+          openModal(resumeModal, '#close-resume-modal');
+        });
       });
-
-      document.getElementById('close-resume-modal').addEventListener('click', () => {
-        closeModal(resumeModal);
-      });
-      resumeModal.addEventListener('click', (e) => {
-        if (e.target === resumeModal) {
-          closeModal(resumeModal);
-        }
-      });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          const openDialog = document.querySelector('[role="dialog"].is-open');
-          if (openDialog) {
-            closeModal(openDialog);
-          } else {
-            closeMobileMenu();
-          }
-        }
-      });
-      document.getElementById('print-resume-action').addEventListener('click', () => {
-        window.print();
-      });
-
-      initMotionEffects();
+      document.getElementById('close-resume-modal').addEventListener('click', () => closeModal(resumeModal));
+      resumeModal.addEventListener('click', (e) => { if (e.target === resumeModal) closeModal(resumeModal); });
+      document.getElementById('print-resume-action').addEventListener('click', () => window.print());
     });
+

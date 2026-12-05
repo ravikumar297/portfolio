@@ -476,34 +476,51 @@ button:focus-visible {
 
 /* ---------- Print styles for clean Resume export ---------- */
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    margin: 12mm;
   }
-  #printable-resume-area,
-  #printable-resume-area * {
-    visibility: visible;
+  html,
+  body {
+    background: #fff !important;
+    overflow: visible !important;
+    height: auto !important;
   }
-  #printable-resume-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    background: white !important;
-    color: black !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    box-shadow: none !important;
+  /* Remove everything on the page except the resume modal */
+  body > *:not(#resume-modal) {
+    display: none !important;
   }
+  /* Flatten the modal so the resume flows across pages */
   #resume-modal,
   #resume-modal > div {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    max-height: none !important;
+    max-width: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
-  .no-print,
-  .aurora,
-  #scroll-progress,
-  #cursor-glow {
+  /* Hide modal action bar (title, print & close buttons) */
+  #resume-modal .no-print {
     display: none !important;
+  }
+  #printable-resume-area {
+    display: block !important;
+    overflow: visible !important;
+    max-height: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
 
